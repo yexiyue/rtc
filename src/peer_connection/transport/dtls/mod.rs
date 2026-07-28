@@ -45,6 +45,7 @@ pub(crate) struct RTCDtlsTransport {
     pub(crate) answering_dtls_role: RTCDtlsRole,
     pub(crate) srtp_protection_profiles: Vec<SrtpProtectionProfile>,
     pub(crate) allow_insecure_verification_algorithm: bool,
+    pub(crate) disable_certificate_fingerprint_verification: bool,
     pub(crate) replay_protection: ReplayProtection,
 }
 
@@ -54,6 +55,7 @@ impl RTCDtlsTransport {
         answering_dtls_role: RTCDtlsRole,
         srtp_protection_profiles: Vec<SrtpProtectionProfile>,
         allow_insecure_verification_algorithm: bool,
+        disable_certificate_fingerprint_verification: bool,
         replay_protection: ReplayProtection,
     ) -> Result<Self> {
         if !certificates.is_empty() {
@@ -79,6 +81,7 @@ impl RTCDtlsTransport {
             answering_dtls_role,
             srtp_protection_profiles,
             allow_insecure_verification_algorithm,
+            disable_certificate_fingerprint_verification,
             replay_protection,
         })
     }
@@ -173,7 +176,19 @@ impl RTCDtlsTransport {
                 .with_client_auth(ClientAuthType::RequireAnyClientCert)
                 .with_insecure_skip_verify(true)
                 .with_insecure_verification(self.allow_insecure_verification_algorithm)
-                .with_verify_peer_certificate(Some(verify_peer_certificate))
+                .with_verify_peer_certificate(
+                    // When fingerprint verification is disabled, the remote certificate is
+                    // authenticated out of band by the application instead. This is required
+                    // by protocols where the answerer cannot know the offerer's fingerprint
+                    // ahead of time, such as libp2p's WebRTC-Direct: the server synthesizes
+                    // the client's offer locally with a placeholder fingerprint and
+                    // authenticates the peer with a Noise handshake over the data channel.
+                    if self.disable_certificate_fingerprint_verification {
+                        None
+                    } else {
+                        Some(verify_peer_certificate)
+                    },
+                )
                 .with_extended_master_secret(::dtls::config::ExtendedMasterSecretType::Require)
                 .with_replay_protection_window(self.replay_protection.dtls)
                 .build(self.dtls_role == RTCDtlsRole::Client, None)?,
